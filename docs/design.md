@@ -16,7 +16,7 @@ A change of taste (a new shell, a new tool, a new alias) is made once in this re
 3. **Convergent, not just additive.** Removing something from the repo removes it from the box. Otherwise every box slowly accumulates leftovers and stops matching the repo.
 4. **The repo is the source of truth.** A change made by hand on a box doesn't exist until it is in the repo. If it is not here, the next rebuild loses it, and that is correct behavior.
 5. **The box holds no state worth keeping.** Code lives in git remotes. Secrets live in 1Password. Caches rebuild themselves. Anything else that matters is named explicitly in [State](#state) below.
-6. **The repo is public.** It holds no secrets and nothing that identifies clients, employers, internal hostnames or networks. Anything like that lives in 1Password or in the project that needs it.
+6. **The repo is public.** It holds no secrets and nothing that identifies clients, employers, work projects, internal hostnames or networks. That includes commit metadata: commits here use the GitHub no-reply address, set in this repo's own git config. Work identities and per-client settings live outside the repo (`~/.config/git/local` for git, 1Password for secrets, or the project itself).
 7. **Least privilege.** The box gets only the credentials dev work needs, scoped as narrowly as each provider allows.
 
 ### How idempotency is checked
@@ -46,7 +46,15 @@ When adding any tool, take the first rung that fits:
 2. **A programming language or runtime?** mise.
 3. **A CLI tool?** Homebrew, added to the Brewfile. Prefer `homebrew-core`. A third-party tap is only as trustworthy as the project publishing it, so treat it like rung 5 when deciding.
 4. **Ships only on npm?** `bun add -g`, added to the bun globals list.
-5. **None of the above?** A manual installer, and only after reading what it does. It must be wrapped so it is idempotent: pin the version, verify a checksum, and skip if that version is already installed.
+5. **None of the above?** A manual installer, and only after reading what it does. It must be wrapped so it is idempotent: skip if already installed, verify a checksum (most vendor installers do this themselves), and retry with a time limit.
+
+**Skip any rung whose build is worse.** If a package manager ships a degraded version of a tool, move down the ladder instead. Degraded means it disables the tool's own updater or features, lags far behind, or breaks the PATH order. Record the reason next to the tool so the exception doesn't look like a mistake. Current exceptions:
+
+| Tool | Where it comes from instead | Why not Homebrew |
+|---|---|---|
+| mise | apt, from mise's own apt source | Homebrew's build activates itself in fish before our PATH ordering runs, so Homebrew can end up ahead of mise. |
+| Claude Code | Anthropic's installer (rung 5) | It updates itself in the background. The Homebrew build needs manual upgrades. Anthropic recommends its installer. |
+| herdr | herdr's installer (rung 5) | Homebrew's build disables `herdr update` and its live session handoff. |
 
 Rules that keep the ladder safe:
 
@@ -171,17 +179,60 @@ Carried forward from the current VM:
 
 ## Secrets
 
-- One 1Password vault for dev work ("Dev VM"), holding only what dev work needs.
-- One **service account** with **read-only** access to that vault, and nothing else. Service accounts cannot reach Personal or Private vaults.
-- **The token is typed in once per boot and never written to disk.** The first command that needs a secret prompts for it and keeps it in memory for the rest of that boot. A rebuild involves no secret at all until first use.
-  - This protects the token at rest: in disk snapshots, in backups, and after a reboot. It does **not** hide the token from agents started in the same session, because they inherit it.
-- Projects pull secrets at run time (`op run`, or `op://` references in templates). No `.env` files with real values on disk.
-- Git access: a dedicated key or fine-grained token for the dev VM, scoped to the repos it needs. It is stored in the vault. Your personal SSH key is never placed on the box, and your laptop's SSH agent is never forwarded.
-- **What 1Password does not do:** it doesn't hide a secret from an agent once the secret is injected into a process the agent runs. The real limit on damage is narrow scopes and easy revocation.
+### How 1Password is organized
+
+| What | Holds | Box access |
+|---|---|---|
+| Personal / Private vaults | Everything personal, plus the Mac's SSH keys | **None.** Service accounts can't be granted these vaults. |
+| **Dev** vault | The box's own credentials: GitHub push token, commit-signing key, and the project map (below) | Read-only |
+| **Global** Environment | API keys used everywhere, mostly by agent tools (Exa, Context7, …) | Read-only |
+| **One Environment per project** | That project's env vars | Read-only, only for projects worked on from this box |
+
+- **One service account** gets read access to the Dev vault and to those Environments, and nothing else.
+- **Client credentials never go in Global.** Global reaches every project and every agent session, so a client key there would be exposed to unrelated work. Each client's keys live in that client's project Environment.
+- **The project map** is a note in the Dev vault, pairing each project folder with its Environment. It lives in 1Password, not in this repo, because project names can identify clients.
+
+### Unlock once per boot
+
+After a boot, a single fish command, `unlock`:
+1. Prompts for the service account token. That token is the only secret ever typed, and it is never written to disk.
+2. Reads the project map, Global, and each mapped project Environment, **once**.
+3. Stores them in a RAM-only folder (`/run/user/<uid>/secrets`, readable only by you). The folder vanishes at reboot and never touches disk, snapshots or backups.
+4. Loads Global into the session and the signing key into the box's ssh-agent.
+
+**Why not fetch per command:** individual and family plans cap service accounts at about 1,000 reads a day. Agents running many commands would hit that cap if each command fetched secrets. One batch per boot costs a few dozen reads.
+
+### Project variables follow the working directory
+
+- A fish hook loads a project's variables from the RAM folder when you `cd` into that project, and unloads them when you leave.
+- An agent started in a project (for example, a herdr pane opened there) inherits that project's variables and Global, and nothing from other projects.
+- Agents run their shell commands in bash, not fish, but those commands inherit the agent's environment, so the variables still apply.
+- No `.env` files with real values exist on disk. Projects that expect a `.env` file can use `op://` references in it, resolved by `op run --env-file`.
+
+### Git credentials
+
+- **Pushing:** a fine-grained, expiring GitHub token, scoped to the repos the box needs and stored in the Dev vault.
+- **Commit signing:** the dev VM has its own SSH signing key. It is stored in the Dev vault and loaded into the VM's own ssh-agent at unlock, in memory only, never written to disk. It is registered on GitHub as a signing key, so commits made on the box show "Verified". That means "made on my dev box", which is accurate, since agents write many of those commits. It can be revoked without touching any other key.
+- **The Mac's 1Password SSH agent is never forwarded to the dev VM.** That agent holds keys for the router, TrueNAS and other home servers. Forwarding it would let anything on the VM use those keys while you're connected. It would also leave agents' commits unsigned once you disconnect, because the forwarded agent would be gone. Your personal keys stay on the Mac.
+
+### Limits
+
+- **1Password doesn't hide a secret from anything running in the session.** A secret loaded into a session or a process can be read by anything running there, including agents and npm install scripts. That's what last year's npm worms harvested. The real limit on damage is narrow scopes, expiry dates and easy revocation.
+- **What the RAM folder does and doesn't protect.** It keeps secrets out of disk snapshots, backups and post-reboot state. It does not keep them from processes running as you.
+- **The deferred egress gateway** is the fix that would keep secrets off the box entirely.
 
 ## Agent tooling
 
-Carried forward (each gets a rung on the ladder during the build): Claude Code, codex, opencode, gemini, rtk, herdr and herdr-core, agent-browser, the pen.dev CLI, uv.
+Carried forward, with the rung each landed on:
+- **Homebrew:** codex (Homebrew ships a Linux build as a cask), opencode, rtk, agent-browser, uv
+- **Vendor installer (rung 5):** Claude Code and herdr. See the exceptions table under the install ladder.
+- **bun globals:** the pen.dev CLI, ccstatusline
+- **Dropped:** herdr-core, a separate headless server behind herdr's desktop and phone app; it was only a trial, and herdr (the terminal multiplexer) is what's used. Also gemini: its config folder exists, but the CLI isn't installed.
+
+**herdr notes:**
+- **Its session state lives next to its config.** Only `~/.config/herdr/config.toml` goes in this repo, never the rest of that folder.
+- **Conversations survive a rebuild only if two things carry over.** herdr resumes Claude Code, Codex and opencode conversations after a restart, but only when each agent's session store is on the new box and the project paths are identical. That's one of the reasons for the data disk.
+- **herdr's agent integrations edit the agents' own config** (hook scripts, Claude Code's `settings.json`). Those files are symlinked into the repo, so the edits show up as repo changes and get committed rather than fought over.
 
 **beads is not carried forward.** It was a trial. Its remaining project tasks get exported before the current VM is decommissioned. The Claude Code plugin built around it (beads-superpowers) is dropped too, since it requires beads to be installed.
 
@@ -220,7 +271,7 @@ It never holds credentials, history, sessions, caches, or per-project memory.
 - **`up`** is the single upgrade command, run daily on a timer and by hand.
 - **The 1Password token is typed once per boot**, held in memory, and never written to disk.
 - **Agent CLI install methods** follow the ladder and are settled per tool during the build.
-- **Base OS:** Debian 13, matching the current VM.
+- **Base OS: Ubuntu 26.04 LTS.** Homebrew officially supports only in-support Ubuntu LTS at its top tier (Debian is second tier). cloud-init is Canonical's own project, Ubuntu is the default image on every cloud, and GitHub's CI machines run Ubuntu too. Costs: snap is removed and pinned out, Ubuntu Pro upsells are turned off, and the Rust rewrites of sudo and coreutils that Ubuntu now ships are accepted.
 
 ## Open questions
 

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Rung 5: tools whose vendor installer beats every package manager because it
+# self-updates (Claude Code in the background, herdr with live session handoff).
+# Installs only if missing; after that, each tool updates itself.
+# Each installer was read before being added here: each one puts a single
+# checksum-verified binary in ~/.local/bin and needs no sudo.
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+
+install_if_missing() {
+  local bin="$1" url="$2" shell="$3" attempt
+  if command -v "$bin" >/dev/null; then echo "  $bin: already installed"; return 0; fi
+  for attempt in 1 2 3; do
+    if curl -fsSL --retry 3 --connect-timeout 10 --max-time 120 "$url" | timeout 10m "$shell"; then
+      return 0
+    fi
+    echo "  $bin: attempt $attempt failed, retrying" >&2
+  done
+  echo "  $bin: install failed" >&2
+  return 1
+}
+
+install_if_missing claude https://claude.ai/install.sh bash
+install_if_missing herdr  https://herdr.dev/install.sh  sh

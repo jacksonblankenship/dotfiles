@@ -1,0 +1,11 @@
+# Layer 2: global language versions. Projects pin their own in mise.toml.
+# Symlinked to ~/.config/mise/config.toml, so `mise use -g` edits this file
+# in the repo directly.
+
+[tools]
+node = "lts"
+bun = "latest"
+pnpm = "latest"
+
+[settings]
+idiomatic_version_file_enable_tools = ["node"]

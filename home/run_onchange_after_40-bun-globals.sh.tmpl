@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Install the npm-only tools in packages/bun-globals.txt. Re-runs only when it changes.
+# bun-globals hash: {{ include "../packages/bun-globals.txt" | sha256sum }}
+# Install only: removing globals not on the list is `up`'s job, and it asks first.
+set -euo pipefail
+eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+cd "$HOME"
+mapfile -t pkgs < <(grep -vE '^\s*(#|$)' {{ joinPath .chezmoi.sourceDir "../packages/bun-globals.txt" | quote }})
+(( ${#pkgs[@]} )) || exit 0
+timeout 10m mise exec bun -- bun add -g "${pkgs[@]}"

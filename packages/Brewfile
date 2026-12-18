@@ -1,0 +1,33 @@
+# Layer 3: CLI tools. Never put a language or runtime here; those are mise's.
+# Applied by home/run_onchange_after_20-brew-bundle.sh.tmpl.
+#
+# Not here, because Homebrew's build is worse than the alternative (docs/design.md):
+#   mise         apt (its own apt source); Homebrew's build activates itself in fish
+#                ahead of our PATH ordering
+#   Claude Code  vendor installer: auto-updates in the background
+#   herdr        vendor installer: Homebrew's build disables `herdr update` and its
+#                live session handoff
+
+# Dotfiles
+brew "chezmoi"
+
+# Core
+brew "gh"
+brew "ripgrep"
+brew "jq"
+brew "fzf"
+brew "fd"
+brew "lazygit"
+brew "ast-grep"
+brew "neovim"
+brew "tree-sitter-cli"
+brew "shellcheck"
+brew "difftastic"
+brew "uv"
+brew "opentofu"
+
+# Agents
+cask "codex"
+brew "opencode"
+brew "rtk"
+brew "agent-browser"

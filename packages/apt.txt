@@ -1,0 +1,36 @@
+# Layer 1: OS base. Only things that are part of the OS, run as system
+# services, or must work even if Homebrew is broken (the login shell).
+# Everything else goes in the Brewfile. One package per line.
+
+# Needed by Homebrew itself
+build-essential
+procps
+curl
+file
+git
+
+# System
+ca-certificates
+gnupg
+openssh-server
+qemu-guest-agent
+unattended-upgrades
+nftables
+# Not `sudo`: Ubuntu 26.04 ships sudo-rs, and installing the `sudo` package would swap it out.
+
+# Login shell: from apt so a broken Homebrew can never lock you out
+fish
+
+# Docker Engine (Docker's own apt source, added by bootstrap.sh)
+docker-ce
+docker-ce-cli
+containerd.io
+docker-buildx-plugin
+docker-compose-plugin
+
+# mise, the language manager (mise's own apt source, added by bootstrap.sh).
+# Not Homebrew: that build activates itself in fish ahead of our PATH ordering.
+mise
+
+# 1Password CLI (1Password's own apt source, added by bootstrap.sh)
+1password-cli

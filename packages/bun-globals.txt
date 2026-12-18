@@ -1,0 +1,4 @@
+# Layer 4: tools that ship only on npm. Installed with `bun add -g`.
+# One package per line, optionally pinned as name@version.
+@pen.dev/cli
+ccstatusline

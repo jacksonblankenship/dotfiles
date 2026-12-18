@@ -1,0 +1,8 @@
+{{- /* Non-interactive on purpose: bootstrap runs unattended on first boot. */ -}}
+sourceDir = {{ joinPath .chezmoi.homeDir "dotfiles" | quote }}
+
+[data]
+    name = "Jackson Blankenship"
+    # GitHub no-reply address: this repo is public, so no work or client identity here.
+    # Work identities go in ~/.config/git/local on the box (see dot_config/git/config.tmpl).
+    email = "26150050+jacksonblankenship@users.noreply.github.com"

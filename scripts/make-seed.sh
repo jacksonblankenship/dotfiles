@@ -6,7 +6,7 @@
 # Attach the result to the VM as a CD-ROM. cloud-init reads it on first boot.
 # Safe to re-run: it overwrites the output, and every build gets a fresh
 # instance-id, so cloud-init treats a VM booted from it as a new machine.
-# Needs cloud-localds (Debian package cloud-image-utils).
+# Needs cloud-localds (apt package cloud-image-utils).
 
 set -euo pipefail
 

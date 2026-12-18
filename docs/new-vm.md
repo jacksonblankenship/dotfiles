@@ -6,7 +6,7 @@ The VM is built from two files:
 
 | File | What it is | Where it comes from |
 |---|---|---|
-| Debian cloud image (`.qcow2`) | A pre-installed Debian 13 disk. There is no installer to click through. | Debian's official cloud images |
+| Ubuntu cloud image (`.img`, a qcow2 file) | A pre-installed Ubuntu 26.04 LTS disk. There is no installer to click through. | Ubuntu's official cloud images |
 | Seed image (`seed.iso`) | A tiny disk holding the first-boot config: user, SSH keys, hostname, and "run bootstrap.sh". cloud-init reads it on first boot. | `scripts/make-seed.sh` in this repo |
 
 Neither file contains secrets.
@@ -25,19 +25,19 @@ The seed image lists the public keys allowed to log in. Usually there are two:
 
 Only `.pub` files go in. The script refuses anything else.
 
-### 2. Get the Debian cloud image onto TrueNAS
+### 2. Get the Ubuntu cloud image onto TrueNAS
 
 In the TrueNAS web UI, open **System → Shell**, then download the image straight into a dataset. Use a dataset you keep for images; `tank/images` below is a placeholder:
 
 ```
 cd /mnt/tank/images
-curl -fLO https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2
-curl -fsSL https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS | grep ' debian-13-genericcloud-amd64.qcow2$' | sha512sum -c -
+curl -fLO https://cloud-images.ubuntu.com/releases/resolute/release/ubuntu-26.04-server-cloudimg-amd64.img
+curl -fsSL https://cloud-images.ubuntu.com/releases/resolute/release/SHA256SUMS | grep ' \*ubuntu-26.04-server-cloudimg-amd64.img$' | sed 's/ \*/  /' | sha256sum -c -
 ```
 
 The last command must print `OK`. If it doesn't, delete the file and download it again.
 
-`genericcloud` is the variant made for virtual machines, and it is what the current VM runs.
+This is the standard server cloud image. Ubuntu also publishes a "minimal" variant, but it strips things like man pages that a dev box wants.
 
 ## Every new VM
 
@@ -66,16 +66,17 @@ Copy `seed.iso` to your laptop so the TrueNAS UI can upload it, for example `scp
 - Guest Operating System: **Linux**
 - Name: the same as `--hostname`
 - Boot Method: **UEFI**
-- Secure Boot: off. Debian supports it, but it isn't needed and makes troubleshooting harder.
+- Secure Boot: off. Ubuntu supports it, but it isn't needed and makes troubleshooting harder.
 - Start on Boot: on
 - Enable Display: optional. The serial shell is enough.
 
 **CPU and Memory**
 - Match the current VM: 6 vCPUs and 16 GiB to start. Adjust to what the host can spare.
+- CPU Mode: **Host Passthrough** (or Host Model). Ubuntu 26.04's amd64 build requires the x86-64-v3 instruction set (AVX2 and friends). A generic emulated CPU model may hide those instructions, and the VM won't boot.
 
 **Disks**
 - Select **Import Image**.
-- Image Source: the `.qcow2` from step 2.
+- Image Source: the `.img` from step 2. TrueNAS detects that it is qcow2.
 - Zvol Location: the pool or dataset for VM disks.
 - Disk Type: **VirtIO**.
 
@@ -90,9 +91,9 @@ Copy `seed.iso` to your laptop so the TrueNAS UI can upload it, for example `scp
 
 ### 5. Grow the disk before first boot
 
-The imported disk is only about 3 GB, the size of the cloud image. In **Datasets**, find the new zvol and edit its size to the real target. The current VM has 200 GB.
+The imported disk is only a few GB, the size of the cloud image. In **Datasets**, find the new zvol and edit its size to the real target. The current VM has 200 GB.
 
-Do this **before** first boot. On boot, Debian expands its partition to fill the disk automatically.
+Do this **before** first boot. On boot, Ubuntu expands its partition to fill the disk automatically.
 
 ### 6. Boot
 

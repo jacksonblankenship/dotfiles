@@ -1,0 +1,17 @@
+[user]
+	name = {{ .name }}
+	email = {{ .email }}
+[init]
+	defaultBranch = main
+[fetch]
+	prune = true
+[include]
+	# Machine-local settings, never in this public repo: work email, and per-directory
+	# identities such as [includeIf "gitdir:~/projects/<client>/"] blocks.
+	# git ignores this line if the file doesn't exist.
+	path = ~/.config/git/local
+[alias]
+	# difftastic: structural diffs
+	dft = -c diff.external=difft diff
+	dl = -c diff.external=difft log -p --ext-diff
+	ds = -c diff.external=difft show --ext-diff

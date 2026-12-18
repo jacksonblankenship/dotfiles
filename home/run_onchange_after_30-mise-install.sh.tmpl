@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Install the global languages in config/mise.toml. Re-runs only when it changes.
+# mise.toml hash: {{ include "../config/mise.toml" | sha256sum }}
+set -euo pipefail
+eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+cd "$HOME"
+mise trust --quiet {{ joinPath .chezmoi.sourceDir "../config/mise.toml" | quote }}
+# A download can stall at a trickle instead of failing (seen in testing: one
+# connection stuck at 11 kB/s while the network did 70 MB/s). Cap each attempt
+# and retry; mise skips whatever already finished.
+for attempt in 1 2 3; do
+  timeout 5m mise install --yes && exit 0
+  echo "mise install: attempt $attempt failed or stalled, retrying" >&2
+done
+echo "mise install: giving up after 3 attempts" >&2
+exit 1

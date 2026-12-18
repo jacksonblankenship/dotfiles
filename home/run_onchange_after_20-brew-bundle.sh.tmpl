@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Install everything in packages/Brewfile. Re-runs only when the Brewfile changes.
+# Brewfile hash: {{ include "../packages/Brewfile" | sha256sum }}
+# Install only: removing things not in the Brewfile is `up`'s job, and it asks first.
+set -euo pipefail
+eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+export HOMEBREW_CURL_RETRIES=3
+# A download can stall at a trickle without ever failing (seen twice in testing).
+# Cap each attempt and retry; brew bundle skips whatever already installed.
+for attempt in 1 2 3; do
+  timeout 20m brew bundle install --file={{ joinPath .chezmoi.sourceDir "../packages/Brewfile" | quote }} && exit 0
+  echo "brew bundle: attempt $attempt failed or stalled, retrying" >&2
+done
+echo "brew bundle: giving up after 3 attempts" >&2
+exit 1
