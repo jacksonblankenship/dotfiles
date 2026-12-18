@@ -1,0 +1,34 @@
+#cloud-config
+# First-boot config for a new dev VM. Rendered by scripts/make-seed.sh;
+# placeholders are @@NAME@@. Contains no secrets: SSH public keys only.
+
+hostname: @@HOSTNAME@@
+fqdn: @@HOSTNAME@@
+preserve_hostname: false
+
+users:
+  - name: @@USER@@
+    groups: [sudo]
+    shell: /bin/bash          # bootstrap switches the login shell to fish
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true         # SSH keys only, no password login
+    ssh_authorized_keys:
+@@SSH_KEYS@@
+
+disable_root: true
+ssh_pwauth: false
+
+package_update: true
+packages:
+  - qemu-guest-agent          # lets TrueNAS see the VM's IP and shut it down cleanly
+  - curl
+  - git
+  - ca-certificates
+
+runcmd:
+  - [systemctl, enable, --now, qemu-guest-agent]
+  # Hand off to the repo's bootstrap. It is idempotent, so a failed or
+  # partial run is fixed by running it again over SSH.
+  - [su, -l, @@USER@@, -c, "curl -fsSL @@BOOTSTRAP_URL@@ -o /tmp/bootstrap.sh && bash /tmp/bootstrap.sh"]
+
+final_message: "cloud-init finished after $UPTIME seconds"
