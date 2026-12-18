@@ -13,17 +13,22 @@ Neither file contains secrets.
 
 ## One-time preparation
 
-### 1. Pick the SSH keys the VM will trust
+### 1. Save your Mac's public key to a file
 
-The seed image lists the public keys allowed to log in. Usually there are two:
+Everything here runs from your Mac. Dev VMs can't reach other machines on your network, by design, so the Mac is the one place that talks to TrueNAS and to each VM.
 
-- **A key for the current dev VM**, so it can reach the new one. Use a key made for this purpose, not your personal key, so it can be revoked on its own:
-  ```
-  ssh-keygen -t ed25519 -C "dev-vm-access" -f ~/.ssh/id_devvm
-  ```
-- **Your laptop's public key**, so you can log in directly.
+The seed image lists the public keys allowed to log in. Use the key you already SSH with from the 1Password agent:
 
-Only `.pub` files go in. The script refuses anything else.
+1. In 1Password, open the SSH key item, for example "GitHub (Personal)".
+2. Copy the **public key**. Never the private key.
+3. In Terminal:
+   ```
+   pbpaste > ~/.ssh/devvm-login.pub
+   ```
+
+You only do this once. Only `.pub` files go in; the script refuses anything else.
+
+Never forward the 1Password agent to a dev VM. Plain `ssh user@ip` doesn't forward it, so just don't add `-A` or `ForwardAgent yes`.
 
 ### 2. Get the Ubuntu cloud image onto TrueNAS
 
@@ -43,20 +48,18 @@ This is the standard server cloud image. Ubuntu also publishes a "minimal" varia
 
 ### 3. Build the seed image
 
-On any machine with a checkout of this repo and `cloud-localds` (the current dev VM has it):
+On your Mac, with a checkout of this repo. The script uses macOS's built-in `hdiutil`, so there's nothing to install. On Linux it uses `cloud-localds` instead.
 
 ```
-scripts/make-seed.sh --hostname devbox \
-  --key ~/.ssh/id_devvm.pub \
-  --key ~/path/to/laptop.pub \
-  --out seed.iso
+git clone https://github.com/jacksonblankenship/dotfiles.git ~/src/dotfiles   # first time only
+cd ~/src/dotfiles && git pull
+scripts/make-seed.sh --hostname devbox --user jackson --key ~/.ssh/devvm-login.pub --out ~/Downloads/seed.iso
 ```
 
+- `--user` is the account created on the VM. It defaults to your Mac username, so pass it if that differs.
 - To review the config before building it, add `--print`. It prints what the VM will receive and builds nothing.
 - `--ref` picks which branch or commit of `bootstrap.sh` runs. The default is `main`.
 - Every build gets a new instance ID. A VM booted from it is treated as a brand-new machine, even if it reuses a hostname.
-
-Copy `seed.iso` to your laptop so the TrueNAS UI can upload it, for example `scp devvm:dotfiles/seed.iso .`.
 
 ### 4. Create the VM
 
@@ -82,10 +85,10 @@ Copy `seed.iso` to your laptop so the TrueNAS UI can upload it, for example `scp
 
 **Network Interface**
 - Adapter Type: **VirtIO**
-- Attach NIC: **the same interface or bridge as the current dev VM.** This puts the new VM on the same isolated segment. The two VMs can reach each other, and neither can reach TrueNAS.
+- Attach NIC: **the same interface or bridge as the current dev VM.** It should land on the same locked-down network: reachable from your Mac, unable to reach TrueNAS or the rest of your network. Step 7 checks this.
 
 **Installation Media**
-- **Upload New Image File** and upload `seed.iso` from your laptop. This attaches it as a CD-ROM. The VM never boots from it; cloud-init only reads it.
+- **Upload New Image File** and upload `~/Downloads/seed.iso` from your Mac. This attaches it as a CD-ROM. The VM never boots from it; cloud-init only reads it.
 
 **GPU:** leave the defaults, then **Save**. **Don't start the VM yet.**
 
@@ -106,18 +109,23 @@ Start the VM. On first boot, cloud-init:
 
 Watch progress from **Serial Shell** in the VM's details, or wait a few minutes.
 
-### 7. Find the IP and log in
+### 7. Find the IP, log in, and check it
 
-- Once the guest agent is running, the IP appears in the VM's details in TrueNAS. Otherwise, check your DHCP server's lease list.
-- From the current dev VM:
-  ```
-  ssh -i ~/.ssh/id_devvm <user>@<ip>
-  cloud-init status --long          # should say: status: done
-  ```
-- If bootstrap failed partway, fix the cause in the repo, push, and run it again on the VM. It's idempotent:
-  ```
-  curl -fsSL https://raw.githubusercontent.com/jacksonblankenship/dotfiles/main/bootstrap.sh | bash
-  ```
+Once the guest agent is running, the IP appears in the VM's details in TrueNAS. Otherwise, check your router's DHCP lease list. Then, from your Mac:
+
+```
+ssh jackson@<ip>
+cloud-init status --wait                                   # waits for first boot to finish
+~/dotfiles/scripts/verify.sh --probe <truenas-ip>:22 --probe <router-ip>:443
+```
+
+`verify.sh` checks the machine, first boot, system services, the dev tools and where each one comes from, and runs bootstrap again to prove nothing changes. Each `--probe` is a machine on your network the VM must **not** reach; it warns if one answers. The last line says whether everything passed. If not, paste the output into a Claude session.
+
+If bootstrap failed partway, fix the cause in the repo, push, and run it again on the VM. It's idempotent:
+```
+~/dotfiles/bootstrap.sh
+```
+If it failed before the repo was cloned, use `curl -fsSL https://raw.githubusercontent.com/jacksonblankenship/dotfiles/main/bootstrap.sh | bash` instead.
 
 ### 8. Clean up
 

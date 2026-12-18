@@ -280,8 +280,8 @@ None blocking. Creating a VM is documented step by step in [new-vm.md](new-vm.md
 ## Testing
 
 1. Build and iterate on the current VM. The repo is pushed to GitHub, never kept only locally.
-2. A fresh, blank VM on the same isolated network segment is created by hand. This box gets SSH access to it, and no access to the hypervisor.
-3. Bootstrap the fresh VM, record every gap, fix it in the repo, and repeat until clean.
-4. Run the bootstrap a second time. It must change nothing.
+2. A fresh VM is created by hand from the Mac ([new-vm.md](new-vm.md)). Dev VMs can't reach each other's network neighbours, so the Mac is the only machine that talks to TrueNAS and to the VMs. No dev VM gets SSH access to another, or any access to the hypervisor.
+3. On the new VM, `scripts/verify.sh` checks first boot, services, tools and PATH order, runs bootstrap a second time (it must change nothing), and with `--probe` confirms the VM can't reach the rest of the network. Record every gap, fix it in the repo, and repeat until clean.
+4. `scripts/test-in-container.sh` covers the same recipe without a VM, for quick iteration.
 5. Work on the new VM for a day or two. If nothing is missing, decommission the current VM.
 6. After that, rebuild on a schedule so drift never accumulates.

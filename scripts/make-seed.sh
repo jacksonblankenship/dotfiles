@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Build a cloud-init NoCloud seed image (seed.iso) for a new dev VM.
 #
-#   scripts/make-seed.sh --hostname devbox --key ~/.ssh/id_devvm.pub [--key ~/.ssh/laptop.pub] [--user NAME] [--ref main] [--out seed.iso] [--print]
+#   scripts/make-seed.sh --hostname devbox --key ~/.ssh/devvm-login.pub [--key more.pub] [--user NAME] [--ref main] [--out seed.iso] [--print]
 #
 # Attach the result to the VM as a CD-ROM. cloud-init reads it on first boot.
 # Safe to re-run: it overwrites the output, and every build gets a fresh
 # instance-id, so cloud-init treats a VM booted from it as a new machine.
-# Needs cloud-localds (apt package cloud-image-utils).
+# Works on Linux (needs cloud-localds, apt package cloud-image-utils) and on
+# macOS (uses the built-in hdiutil, nothing to install).
 
 set -euo pipefail
 
@@ -27,7 +28,9 @@ done
 
 [[ -n "$HOSTNAME_" ]] || { echo "--hostname is required" >&2; exit 2; }
 (( ${#KEYS[@]} ))     || { echo "at least one --key is required" >&2; exit 2; }
-command -v cloud-localds >/dev/null || { echo "cloud-localds not found (apt install cloud-image-utils)" >&2; exit 1; }
+if ! command -v cloud-localds >/dev/null && ! command -v hdiutil >/dev/null; then
+  echo "need cloud-localds (Linux: apt install cloud-image-utils) or hdiutil (macOS)" >&2; exit 1
+fi
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
@@ -50,5 +53,13 @@ if $PRINT; then cat "$work/user-data"; exit 0; fi
 
 printf 'instance-id: %s-%s\nlocal-hostname: %s\n' "$HOSTNAME_" "$(date +%Y%m%d%H%M%S)" "$HOSTNAME_" > "$work/meta-data"
 
-cloud-localds "$OUT" "$work/user-data" "$work/meta-data"
+if command -v cloud-localds >/dev/null; then
+  cloud-localds "$OUT" "$work/user-data" "$work/meta-data"
+else
+  # macOS: an ISO with the volume label "cidata" holding the two files is all
+  # NoCloud looks for. Joliet keeps the file names intact.
+  mkdir "$work/cidata"; cp "$work/user-data" "$work/meta-data" "$work/cidata/"
+  rm -f "$OUT"
+  hdiutil makehybrid -quiet -iso -joliet -default-volume-name cidata -o "$OUT" "$work/cidata"
+fi
 echo "wrote $OUT (hostname=$HOSTNAME_ user=$USER_ ref=$REF keys=${#KEYS[@]})"
